@@ -4,7 +4,7 @@ draft = true
 title = ''
 categories = ["High-Performance Computing"]
 tags = ["hpc", "unix", "sysadmin"]
-cover = ""
+cover = "Zero to HPC – "
 feature=true
 +++
 <br />
@@ -15,7 +15,7 @@ We represented the University of Pretoria as team UPTime at the 2026 national CH
 
 Before we dive right in, we need to understand what the CHPC Student Cluster Competition (CHPC SCC) is all about. This competition tries filter for the best students who are able to practically develop and system administrate High-Performance Compute (HPC) Clusters for real world benchmarks and simulations for example, HPL & HPCG (synthetic benchmarks) as well as WRF (weather simulation).
 
-Teams of 4 across 20 universities during the selection round are given access to virtual clusters via Openstack and fight for their place to be part of the top 10 who progress to the national round. The national round provides real physical enterprise HPE hardware comprising of 3 nodes (valued around R1 million per team) in which we were responsible for configuring and managing for a week.
+Teams of 4 across 20 universities during the selection round are given access to virtual clusters via Openstack and fight for their place to be part of the top 10 who progress to the national round. The national round provides real physical enterprise HPE hardware comprising of 3 nodes (valued around ±R1 million per team) in which we were responsible for configuring and managing for a week.
 
 ### National rounds preprations
 
@@ -53,107 +53,72 @@ We had a single monitor, keyboard and mouse as management peripherals.
 
 We took chances to configure the iLO firmware of the nodes. iLO is a UEFI or BIOS equivilent for HPE hardware management. 
 
-We enabled a global configuration for HPC within iLO to optimize the clusters for maximum compute. This allows for maximum cooling, higher peak frequencies as well as higher memory bandwidth. We also enabled RAID 0 on all the nodes because we had double drives on each nodes thanks to the budget increase. RAID 0 allowed easier management of the drives as one logical partition to the Operating System we were to install. We optimized for easier management and peak performance rather than redundancy. 
+We enabled a global configuration for HPC within iLO to optimize the clusters for maximum compute. This allows for maximum cooling, higher peak frequencies as well as higher memory bandwidth. We also enabled **RAID 0** on all the nodes because we had double drives on each nodes thanks to the budget increase. **RAID 0** allowed easier management of the drives as one logical partition to the Operating System, preventing managing partitions. We optimized for easier management and peak performance rather than redundancy. 
 
 ###  Software Setup
 
 We went with Rocky Linux 9.x for a balance of stability and its latest features. We took turns configuring Rocky Linux on each node using a bootable Ventoy USB thumb drive. Reflecting back, installing Rocky Linux could have been automated through copying the same OS image across all the nodes.
 
-Our team leader had prepared a GitHub repository that uses Ansible playbook rules that automates installing and configuring software — e.g. `lmod`, software libraries and custom AMD specific compilers. These deployments were tested beforehand by them in virtual machines before we used them on our physical clusters.
+Our team leader had prepared a GitHub repository that uses Ansible playbook rules that automates installing and configuring software — e.g. `lmod`, kubernetes, software libraries, custom AMD specific compilers and installing our benchmarks. These deployments were tested beforehand by them in virtual machines before we used them on our physical clusters.
 
-In order to successfully achieve writing a kernel module, I needed to pick an operating system kernel to target. I went with FreeBSD because it's an operating system I hold dearly in my heart. I spun up a FreeBSD 15.1 virtual machine using [quickemu](https://github.com/quickemu-project/quickemu), which automates installing and configuring the qemu hyper-visor using a single command (very underrated).
+Using a repository automated system administration as well as allows reproducibility of our software stack. Leaving all effort on benchmark optimization. 
 
-The prerequisites for kernel development are obviously the base development tools such as the FreeBSD `clang` compiler and FreeBSD `make` tool.
+## Network Setup
 
-Notice in the [Makefile](#makefile) does not seem to appear basic gnu/unix syntax. The FreeBSD organization has their own makefile syntax that is able to bind your source code to the operating system's source as simple as possible. 
+> [!NOTE] This is where we ran to our most critical issue
 
-The line, `.include <bsd.kmod.mk>`, under the Makefile is a rule to bind the source code with the operating system's build rules to produce a `.ko` loadable kernel module. In order for this operation to successfully compile my kernel module, I needed the full FreeBSD source code under `/usr/src`. I resolved this by cloning the source code from `https://git.freebsd.org/src.git` inside that directory.
+Relying on a single monitor, mouse and keyboard across 4 people is tedious. We decided to set up OpenSSH servers across all the nodes using password authentication with blocked root login. In production it wiser to use passwordless public-private key logins.
 
-### What does it Do?
+When setting up SSH we realized that the venue wifi that our workstations were connected to is on a different network to the private uplink network of the cluster and only my laptop had an ethernet port to connect directly to the nodes. To make matters worse VPNs were banned during the competition to prevent unfair remote access.
 
-To keep this article short a relatively high level overview will be provided.
+To solve this issue, my laptop was connected to the head node via Ethernet and there after we set up an SSH server under a temporary user on my laptop and my teammates SSHed into my laptop via my laptop hotspot. My laptop became an SSH jump host (bastion). This was the network configuration for the first two to three days of the competition until the VPN ban was lifted out of frustration. We used ZeroTier for its simple VPN management. 
 
-This kernel module simply adds event handlers to detect and display a message when it is loaded using:
+## Benchmarks
 
-```sh
-~ $ sudo kldload ./module_sysctl.ko
-Module loaded
+There were multiple benchmarks that were assigned to be completed during the national rounds, all the benchmarks can be viewed [in this repository](https://github.com/chpc-tech-eval/scc-nationals26).
+
+I was in charge with the ECSim benchmark as well as the MATLAB benchmark challenge. I also overlooked HPCG's benchmark results.
+
+### ECSim
+
+### MATLAB
+
+The MATLAB challenge required us to simulate the position of `x` amount of satellites in the night sky over the South African Large Telescope (SALT) over the Karoo desert to determine if they will obstruct the operation of the telescope. The full challenge can be viewed [here]().
+
+My role in the MATLAB challenge was to take the given  MATLAB source code and rewrite it and optimize it for parallel compute and simulation efficiency. Simulation scores were graded on the satellites throughput output – the amount of satellites processed per second – the higher the throughput the better the parallel computation and efficiency is.
+
+#### Prerequisites 
+
+The MATLAB suite needed to be installed across every node. Unfortunately, MATHWORKS does not provide open source code to compile MATLAB from source to tailor for our cluster's libraries and architecture for more efficient compute.
+
+The CHPC team provided a MATHWORKS parallel compute trail in order to license MATLAB for multi-socket and multi-node compute. In order to license every node, an ssh command below is used to allow X11 fowarding for GUI authentication over the network:
+
+```bash
+# Default ssh X11 fowarding
+ssh -X <user>@<server ip>
+
+# Alternative ssh X11 fowarding (more responsive)
+ssh -Y -C <user>@<server ip>
 ```
 
-and unloaded using:
+I ran into an issue authenticating the nodes, but this was resolved by updating MATLAB on the nodes from **R2026a** to **R2026b** because the license was binded to **R2026b**.
 
-```sh
-~ $ sudo kldunload module_sysctl
-Module unloaded
-```
+#### Benchmarking
 
-It is also able to display a message when it is queried via:
-```sh
-~ $ sysctl kern.module_message
-Hey im 111nation! This is my kernel module!
-```
+Before running any simulations, we needed to optimize the given source code for parallel compute and remove any redundancy.
 
-This code taps into FreeBSD's `sysctl` kernel subsystem. `sysctl` manages stuff like kernel parameters. We use `SYSCTL_STRING` to register our message into this subsystem. This allows the `sysctl` CLI tool to have access this string. We then use a large struct to define events which allow our module to do something when we `MOD_LOAD` and `MOD_UNLOAD`.
+(Example of source code (annexure) & explanation of changes)
 
-Towards the end the `DECLARE_MODULE` macro is used to register `module_sysctl` as a valid kernel module.
+After all relevant modifications where done, the following simulations were achieved. A custom bash script was written to schedule a baseline run, parallel run and create visuals using python `matplotlib` library to create the visualization of the satellites. 
 
-## Conclusion
+* **xxx satellites/sec (baseline):** Single-node run on one core with no source code modifications. 100,000 satelites.
 
-I wish I could talk more about kernel modules, but I am still learning and I do not want to provide you an AI answer! I plan to continue writing a series on kernel development!
+* **xxxx satellites/sec:** Single-node run 16 workers with source code modification. 100,000 satellites.
 
-## Source Code
+* **xxxx satellites/sec:** Multi-node run with 48 workers via MATLAB MJS server with source code modifications. 100,000 satelites.
 
-### Main Module
-{{< alert type="note" title="Disclaimer" >}}
-The code was originally generated using Gemini and additional modifications have been done on top. My goal was to actually understand what was given to me, and I used it as a tool to introduce me to kernel development. 
-{{</ alert >}}
+* **xxxx satellites/sec (final):** Multi-node run with 48 workers via MATLAB MJS server with source code modifications. 5,000,000 satelites.
 
-This is the source code for `module_sysctl.c`
+[Captioned visualization of 100,000 satellites]
 
-```c
-#include <sys/param.h>
-#include <sys/module.h>
-#include <sys/kernel.h>
-#include <sys/systm.h>
-#include <sys/sysctl.h>
-
-static char msg[128] = "Hey im 111nation! This is my kernel module!";
-
-SYSCTL_STRING(_kern, OID_AUTO, module_message, CTLFLAG_RW,
-		msg, sizeof(msg), "This is a kernel string from module_sysctl!");
-
-static int
-module_sysctl_modevent(module_t mod, int type, void *data)
-{
-    switch (type) {
-    case MOD_LOAD:
-        uprintf("Module loaded\n");
-        break;
-    case MOD_UNLOAD:
-        uprintf("Module unloaded\n");
-        break;
-    default:
-        return (EOPNOTSUPP);
-    }
-    return (0);
-}
-
-static moduledata_t module_sysctl_conf = {
-    "module_sysctl",
-	module_sysctl_modevent,
-    NULL
-};
-
-DECLARE_MODULE(module_sysctl, module_sysctl_conf, SI_SUB_DRIVERS, SI_ORDER_MIDDLE);
-```
-
-### Makefile
-
-This is the source code to compile and link the source code `module_sysctl.c` into a loadable kernel module `module_sysctl.ko`
-
-```Makefile
-KMOD=  module_sysctl
-SRCS=  module_sysctl.c
-
-.include <bsd.kmod.mk>
-```
+Simulation results can be viewed [here]().
